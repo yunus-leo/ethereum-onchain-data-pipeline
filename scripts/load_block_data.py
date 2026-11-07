@@ -3,6 +3,8 @@ from ethereum_pipeline.validation import validate_parent_hash
 from ethereum_pipeline.database import get_engine
 from ethereum_pipeline.logging_config import setup_logging
 
+from ethereum_pipeline.receipt_extractor import fetch_receipts_concurrently
+
 from ethereum_pipeline.queries import (
     INSERT_BLOCK,
     INSERT_TRANSACTIONS,
@@ -72,36 +74,32 @@ def ingest_block(block_number, session):
     if int(block["number"], 16) != block_number:
         raise RuntimeError("Unexpected block number")
 
+
     transactions = block["transactions"]
-    receipts = []
-    # print(f"Extracting {len(transactions)} receipts...")
-    logger.info("Extracting %s receipts", len(transactions))
 
-    for index, tx in enumerate(transactions, start=1):
-        receipt = rpc_call(
-            session,
-            RPC_URL,
-            "eth_getTransactionReceipt",
-            [tx["hash"]],
-        )
+    logger.info(
+        "Extracting %s receipts using 4 concurrent workers",
+        len(transactions),
+    )
 
+    receipts = fetch_receipts_concurrently(
+        transactions=transactions,
+        rpc_url=RPC_URL,
+        max_workers=4,
+    )
+
+    for tx, receipt in zip(transactions, receipts):
         if not isinstance(receipt, dict):
             raise RuntimeError(f"Missing receipt: {tx['hash']}")
+
         if receipt["transactionHash"].lower() != tx["hash"].lower():
             raise RuntimeError("Transaction hash mismatch")
+
         if receipt["blockHash"].lower() != block["hash"].lower():
             raise RuntimeError("Receipt block hash mismatch")
+
         if int(receipt["blockNumber"], 16) != block_number:
             raise RuntimeError("Receipt block number mismatch")
-        receipts.append(receipt)
-        # if index % 50 == 0:
-        #     print(f"Extracted {index}/{len(transactions)}")
-        if index % 50 == 0:
-            logger.info(
-                "Receipt extraction progress: %s/%s",
-                index,
-                len(transactions),
-            )
 
     block_gas = int(block["gasUsed"], 16)
     total_gas = sum(int(r["gasUsed"], 16) for r in receipts)
@@ -110,7 +108,7 @@ def ingest_block(block_number, session):
     if total_gas != block_gas:
         raise RuntimeError("Gas reconciliation failed")
     extraction_time = time.perf_counter() - extraction_start
-    # print("Source reconciliation: PASSED")
+
     logger.info(
         "Source reconciliation passed: block=%s, transactions=%s, gas_used=%s",
         block_number,
@@ -200,7 +198,6 @@ def ingest_block(block_number, session):
             if previous_hash is None:
                 if checkpoint is not None or block_number != args.start_block:
                     raise RuntimeError(f"Missing previous block {block_number - 1}")
-                # print("Bootstrap boundary: predecessor is not stored locally")
                 logger.warning(
                     "Bootstrap boundary: predecessor for block %s "
                     "is not stored locally",
@@ -318,19 +315,15 @@ try:
 
     if checkpoint is None:
         resume_block = args.start_block
-        # print("No checkpoint found. Starting from requested block.")
         logger.info("No checkpoint found. Starting from requested block.")
     else:
         resume_block = max(args.start_block, checkpoint + 1)
 
-        # print(f"Last checkpoint: {checkpoint}")
         logger.info("Last checkpoint: %s", checkpoint)
 
-        # print(f"Resuming from block: {resume_block}")
         logger.info("Resuming from block: %s", resume_block)
 
     if resume_block > args.end_block:
-        # print("No new blocks to process.")
         logger.info("No new blocks to process.")
     else:
         # Avoid accidentally jumping past the checkpoint and leaving a gap.
@@ -375,5 +368,4 @@ except Exception:
 finally:
     engine.dispose()
 
-# print("\nPipeline execution finished.")
 logger.info("Pipeline execution finished.")
