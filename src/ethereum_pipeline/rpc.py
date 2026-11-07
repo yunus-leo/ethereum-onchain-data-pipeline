@@ -1,6 +1,8 @@
-
 import random
 import time
+import logging
+
+logger = logging.getLogger("ethereum_pipeline.rpc")
 
 import requests
 from requests.exceptions import ConnectionError, Timeout
@@ -61,9 +63,11 @@ def rpc_call(session, rpc_url, method, params):
 
         delay = 2 ** (attempt - 1) + random.uniform(0, 0.5)
 
-        print(
-            f"RPC attempt {attempt} failed. "
-            f"Retrying in {delay:.2f}s..."
+        logger.warning(
+            "RPC attempt %s failed for %s. Retrying in %.2fs",
+            attempt,
+            method,
+            delay,
         )
 
         time.sleep(delay)

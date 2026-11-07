@@ -1,6 +1,7 @@
 from ethereum_pipeline.rpc import rpc_call
 from ethereum_pipeline.validation import validate_parent_hash
 from ethereum_pipeline.database import get_engine
+from ethereum_pipeline.logging_config import setup_logging
 
 from ethereum_pipeline.queries import (
     INSERT_BLOCK,
@@ -18,6 +19,7 @@ from dotenv import load_dotenv
 from sqlalchemy import text
 
 load_dotenv()
+logger = setup_logging()
 
 RPC_URL = os.environ["ETHEREUM_RPC_URL"]
 PIPELINE_NAME = "ethereum_mainnet"
@@ -72,7 +74,8 @@ def ingest_block(block_number, session):
 
     transactions = block["transactions"]
     receipts = []
-    print(f"Extracting {len(transactions)} receipts...")
+    # print(f"Extracting {len(transactions)} receipts...")
+    logger.info("Extracting %s receipts", len(transactions))
 
     for index, tx in enumerate(transactions, start=1):
         receipt = rpc_call(
@@ -91,8 +94,14 @@ def ingest_block(block_number, session):
         if int(receipt["blockNumber"], 16) != block_number:
             raise RuntimeError("Receipt block number mismatch")
         receipts.append(receipt)
+        # if index % 50 == 0:
+        #     print(f"Extracted {index}/{len(transactions)}")
         if index % 50 == 0:
-            print(f"Extracted {index}/{len(transactions)}")
+            logger.info(
+                "Receipt extraction progress: %s/%s",
+                index,
+                len(transactions),
+            )
 
     block_gas = int(block["gasUsed"], 16)
     total_gas = sum(int(r["gasUsed"], 16) for r in receipts)
@@ -101,7 +110,13 @@ def ingest_block(block_number, session):
     if total_gas != block_gas:
         raise RuntimeError("Gas reconciliation failed")
     extraction_time = time.perf_counter() - extraction_start
-    print("Source reconciliation: PASSED")
+    # print("Source reconciliation: PASSED")
+    logger.info(
+        "Source reconciliation passed: block=%s, transactions=%s, gas_used=%s",
+        block_number,
+        len(transactions),
+        block_gas,
+    )
 
     block_record = {
         "block_hash": block["hash"],
@@ -185,7 +200,12 @@ def ingest_block(block_number, session):
             if previous_hash is None:
                 if checkpoint is not None or block_number != args.start_block:
                     raise RuntimeError(f"Missing previous block {block_number - 1}")
-                print("Bootstrap boundary: predecessor is not stored locally")
+                # print("Bootstrap boundary: predecessor is not stored locally")
+                logger.warning(
+                    "Bootstrap boundary: predecessor for block %s "
+                    "is not stored locally",
+                    block_number,
+                )
             else:
                 validate_parent_hash(
                     block_number, block["parentHash"], previous_hash
@@ -256,20 +276,32 @@ def ingest_block(block_number, session):
         rows_receipts = receipt_result.rowcount if receipt_result is not None else 0
 
     db_time = time.perf_counter() - db_start
-    print("\n--- INGESTION REPORT ---")
-    print("Block Number:", block_number)
-    print("Blocks Inserted:", rows_blocks)
-    print("Transactions Inserted:", rows_transactions)
-    print("Receipts Inserted:", rows_receipts)
-    print("\n--- DATABASE RECONCILIATION ---")
-    print("Stored Transactions:", stored.tx_count)
-    print("Stored Receipts:", stored.receipt_count)
-    print("Stored Receipt Gas:", stored.receipt_gas)
-    print("Expected Block Gas:", block_gas)
-    print("Reconciliation: PASSED")
-    print("\n--- PERFORMANCE REPORT ---")
-    print(f"Extraction: {extraction_time:.2f} seconds")
-    print(f"Database Operation: {db_time:.2f} seconds")
+
+    logger.info(
+        "Block %s committed: blocks=%s, transactions=%s, receipts=%s",
+        block_number,
+        rows_blocks,
+        rows_transactions,
+        rows_receipts,
+    )
+
+    logger.info(
+        "Database reconciliation passed: block=%s, "
+        "stored_transactions=%s, stored_receipts=%s, "
+        "stored_gas=%s, expected_gas=%s",
+        block_number,
+        stored.tx_count,
+        stored.receipt_count,
+        stored.receipt_gas,
+        block_gas,
+    )
+
+    logger.info(
+        "Block %s performance: extraction=%.2fs, database=%.2fs",
+        block_number,
+        extraction_time,
+        db_time,
+    )
 
 
 # 7. Main block-processing loop: finalized boundary and automatic resume
@@ -286,14 +318,20 @@ try:
 
     if checkpoint is None:
         resume_block = args.start_block
-        print("No checkpoint found. Starting from requested block.")
+        # print("No checkpoint found. Starting from requested block.")
+        logger.info("No checkpoint found. Starting from requested block.")
     else:
         resume_block = max(args.start_block, checkpoint + 1)
-        print(f"Last checkpoint: {checkpoint}")
-        print(f"Resuming from block: {resume_block}")
+
+        # print(f"Last checkpoint: {checkpoint}")
+        logger.info("Last checkpoint: %s", checkpoint)
+
+        # print(f"Resuming from block: {resume_block}")
+        logger.info("Resuming from block: %s", resume_block)
 
     if resume_block > args.end_block:
-        print("No new blocks to process.")
+        # print("No new blocks to process.")
+        logger.info("No new blocks to process.")
     else:
         # Avoid accidentally jumping past the checkpoint and leaving a gap.
         if checkpoint is not None and resume_block != checkpoint + 1:
@@ -313,7 +351,8 @@ try:
             if not isinstance(finalized_block, dict):
                 raise RuntimeError("Unable to retrieve finalized block")
             finalized_height = int(finalized_block["number"], 16)
-            print(f"Finalized Ethereum height: {finalized_height}")
+            # print(f"Finalized Ethereum height: {finalized_height}")
+            logger.info("Finalized Ethereum height: %s", finalized_height)
             if args.end_block > finalized_height:
                 raise RuntimeError(
                     f"Requested end block {args.end_block} "
@@ -321,13 +360,20 @@ try:
                 )
 
             for block_number in range(resume_block, args.end_block + 1):
-                print(f"\nProcessing block {block_number}")
+                # print(f"\nProcessing block {block_number}")
+                logger.info("Processing block %s", block_number)
                 ingest_block(block_number, session)
                 if args.fail_after_block == block_number:
                     raise RuntimeError(
                         f"Simulated failure after block {block_number}"
                     )
+
+except Exception:
+    logger.exception("Ethereum ingestion pipeline failed")
+    raise
+
 finally:
     engine.dispose()
 
-print("\nPipeline execution finished.")
+# print("\nPipeline execution finished.")
+logger.info("Pipeline execution finished.")
