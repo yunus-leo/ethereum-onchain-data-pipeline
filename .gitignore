@@ -1,13 +1,31 @@
-# Python
+# Python virtual environments
 .venv/
-__pycache__/
-*.pyc
+venv/
 
-# Credentials
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python packaging and build artifacts
+*.egg-info/
+build/
+dist/
+*.egg
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
-# Editor and OS
+# Local editor and operating system files
 .vscode/
+.idea/
 .DS_Store
+Thumbs.db
+
+# Test and coverage artifacts
+.coverage
+htmlcov/

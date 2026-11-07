@@ -1,15 +1,21 @@
+from ethereum_pipeline.rpc import rpc_call
+from ethereum_pipeline.validation import validate_parent_hash
+from ethereum_pipeline.database import get_engine
+
+from ethereum_pipeline.queries import (
+    INSERT_BLOCK,
+    INSERT_TRANSACTIONS,
+    INSERT_RECEIPTS,
+)
+
 import argparse
 import os
-import random
 import time
 from datetime import datetime, timezone
 
 import requests
 from dotenv import load_dotenv
-from requests.exceptions import ConnectionError, Timeout
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
-
+from sqlalchemy import text
 
 load_dotenv()
 
@@ -38,114 +44,26 @@ MAX_BLOCKS = 10
 if args.end_block - args.start_block + 1 > MAX_BLOCKS:
     parser.error(f"Block range cannot exceed {MAX_BLOCKS} blocks")
 
-
-# 2. RPC client: bounded retries for temporary network/HTTP failures
-def rpc_call(session, method, params):
-    max_attempts = 3
-    payload = {
-        "jsonrpc": "2.0",
-        "method": method,
-        "params": params,
-        "id": 1,
-    }
-
-    for attempt in range(1, max_attempts + 1):
-        try:
-            response = session.post(RPC_URL, json=payload, timeout=30)
-            response.raise_for_status()
-            data = response.json()
-
-            if "error" in data:
-                raise RuntimeError(f"RPC error: {data['error']}")
-            if "result" not in data:
-                raise RuntimeError("RPC response missing result")
-            return data["result"]
-
-        except (ConnectionError, Timeout) as error:
-            retryable_error = error
-        except requests.HTTPError as error:
-            status = error.response.status_code
-            if status != 429 and not (500 <= status < 600):
-                raise
-            retryable_error = error
-
-        if attempt == max_attempts:
-            raise RuntimeError(
-                f"RPC request failed after {max_attempts} attempts: {method}"
-            ) from retryable_error
-
-        delay = 2 ** (attempt - 1) + random.uniform(0, 0.5)
-        print(f"RPC attempt {attempt} failed. Retrying in {delay:.2f}s...")
-        time.sleep(delay)
-
+# 2. RPC client is imported from ethereum_pipeline.rpc
 
 # 3. Chain-continuity validation (small, independently testable function)
-def validate_parent_hash(block_number, parent_hash, previous_hash):
-    """Require the block's parent hash to match its stored predecessor."""
-    if previous_hash is None:
-        raise RuntimeError(f"Missing previous block {block_number - 1}")
-    if parent_hash.lower() != previous_hash.lower():
-        raise RuntimeError(f"Chain continuity failed at block {block_number}")
-    return True
+# validate_parent_hash is imported from ethereum_pipeline.validation
 
+# 4. PostgreSQL connection is imported from ethereum_pipeline.database
 
-# 4. PostgreSQL connection
-db_url = URL.create(
-    drivername="postgresql+psycopg",
-    username=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    host=os.environ["DB_HOST"],
-    port=int(os.environ["DB_PORT"]),
-    database=os.environ["DB_NAME"],
-)
-engine = create_engine(
-    db_url, pool_pre_ping=True, connect_args={"connect_timeout": 10}
-)
+engine = get_engine()
 
-
-# 5. Parameterized INSERT statements
-insert_block = text("""
-    INSERT INTO raw.blocks (
-        block_hash, block_number, parent_hash,
-        block_timestamp, gas_limit, gas_used, base_fee_per_gas
-    ) VALUES (
-        :block_hash, :block_number, :parent_hash,
-        :block_timestamp, :gas_limit, :gas_used, :base_fee_per_gas
-    )
-    ON CONFLICT (block_hash) DO NOTHING
-""")
-
-insert_transactions = text("""
-    INSERT INTO raw.transactions (
-        transaction_hash, block_hash, block_number,
-        transaction_index, from_address, to_address,
-        value_wei, gas_limit, gas_price_wei,
-        nonce, transaction_type
-    ) VALUES (
-        :transaction_hash, :block_hash, :block_number,
-        :transaction_index, :from_address, :to_address,
-        :value_wei, :gas_limit, :gas_price_wei,
-        :nonce, :transaction_type
-    )
-    ON CONFLICT (transaction_hash) DO NOTHING
-""")
-
-insert_receipts = text("""
-    INSERT INTO raw.receipts (
-        transaction_hash, block_hash, block_number,
-        status, gas_used, effective_gas_price_wei, contract_address
-    ) VALUES (
-        :transaction_hash, :block_hash, :block_number,
-        :status, :gas_used, :effective_gas_price_wei, :contract_address
-    )
-    ON CONFLICT (transaction_hash) DO NOTHING
-""")
-
+# 5. Parameterized INSERT statements is imported from ethereum_pipeline.queries 
 
 # 6. Extract, validate and atomically load one block
 def ingest_block(block_number, session):
     extraction_start = time.perf_counter()
-    block = rpc_call(session, "eth_getBlockByNumber", [hex(block_number), True])
+    block = rpc_call(
+        session,
+        RPC_URL,
+        "eth_getBlockByNumber",
+        [hex(block_number), True],
+    )
 
     if not isinstance(block, dict):
         raise RuntimeError(f"Block {block_number} not found")
@@ -157,7 +75,13 @@ def ingest_block(block_number, session):
     print(f"Extracting {len(transactions)} receipts...")
 
     for index, tx in enumerate(transactions, start=1):
-        receipt = rpc_call(session, "eth_getTransactionReceipt", [tx["hash"]])
+        receipt = rpc_call(
+            session,
+            RPC_URL,
+            "eth_getTransactionReceipt",
+            [tx["hash"]],
+        )
+
         if not isinstance(receipt, dict):
             raise RuntimeError(f"Missing receipt: {tx['hash']}")
         if receipt["transactionHash"].lower() != tx["hash"].lower():
@@ -277,13 +201,14 @@ def ingest_block(block_number, session):
         if any(h.lower() != block["hash"].lower() for h in existing_hashes):
             raise RuntimeError(f"Conflicting block hash at height {block_number}")
 
-        block_result = conn.execute(insert_block, block_record)
+        block_result = conn.execute(INSERT_BLOCK, block_record)
         tx_result = (
-            conn.execute(insert_transactions, transaction_records)
+            conn.execute(INSERT_TRANSACTIONS, transaction_records)
             if transaction_records else None
         )
+
         receipt_result = (
-            conn.execute(insert_receipts, receipt_records)
+            conn.execute(INSERT_RECEIPTS, receipt_records)
             if receipt_records else None
         )
 
@@ -379,8 +304,12 @@ try:
 
         with requests.Session() as session:
             finalized_block = rpc_call(
-                session, "eth_getBlockByNumber", ["finalized", False]
-            )
+                session,
+                RPC_URL,
+                "eth_getBlockByNumber",
+                ["finalized", False],
+            )            
+            
             if not isinstance(finalized_block, dict):
                 raise RuntimeError("Unable to retrieve finalized block")
             finalized_height = int(finalized_block["number"], 16)
