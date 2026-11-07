@@ -4,6 +4,7 @@ from ethereum_pipeline.database import get_engine
 from ethereum_pipeline.logging_config import setup_logging
 
 from ethereum_pipeline.receipt_extractor import fetch_receipts_concurrently
+from ethereum_pipeline.config import get_rpc_max_workers
 
 from ethereum_pipeline.queries import (
     INSERT_BLOCK,
@@ -22,6 +23,7 @@ from sqlalchemy import text
 
 load_dotenv()
 logger = setup_logging()
+RPC_MAX_WORKERS = get_rpc_max_workers()
 
 RPC_URL = os.environ["ETHEREUM_RPC_URL"]
 PIPELINE_NAME = "ethereum_mainnet"
@@ -77,15 +79,21 @@ def ingest_block(block_number, session):
 
     transactions = block["transactions"]
 
+    # logger.info(
+    #     "Extracting %s receipts using 4 concurrent workers",
+    #     len(transactions),
+    # )
+
     logger.info(
-        "Extracting %s receipts using 4 concurrent workers",
+        "Extracting %s receipts using %s concurrent workers",
         len(transactions),
+        RPC_MAX_WORKERS,
     )
 
     receipts = fetch_receipts_concurrently(
         transactions=transactions,
         rpc_url=RPC_URL,
-        max_workers=4,
+        max_workers=RPC_MAX_WORKERS,
     )
 
     for tx, receipt in zip(transactions, receipts):
