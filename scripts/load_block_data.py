@@ -5,6 +5,7 @@ from ethereum_pipeline.logging_config import setup_logging
 
 from ethereum_pipeline.receipt_extractor import fetch_receipts_concurrently
 from ethereum_pipeline.config import get_rpc_max_workers
+from ethereum_pipeline.pipeline_lock import pipeline_lock
 
 from ethereum_pipeline.queries import (
     INSERT_BLOCK,
@@ -16,17 +17,29 @@ import argparse
 import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 from sqlalchemy import text
 
-load_dotenv()
 logger = setup_logging()
-RPC_MAX_WORKERS = get_rpc_max_workers()
 
-RPC_URL = os.environ["ETHEREUM_RPC_URL"]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+ENV_FILE = PROJECT_ROOT / ".env"
+load_dotenv(dotenv_path=ENV_FILE)
+
+RPC_URL = os.getenv("ETHEREUM_RPC_URL")
+if not RPC_URL or not RPC_URL.strip():
+    raise RuntimeError(
+        f"Missing ETHEREUM_RPC_URL. Checked {ENV_FILE} "
+        f"(file exists: {ENV_FILE.is_file()}). "
+        "Add ETHEREUM_RPC_URL=<your Ethereum RPC endpoint> to the .env file "
+        "or set it as an environment variable."
+    )
 PIPELINE_NAME = "ethereum_mainnet"
+RPC_MAX_WORKERS = get_rpc_max_workers()
 
 
 # 1. Command-line options
@@ -78,11 +91,6 @@ def ingest_block(block_number, session):
 
 
     transactions = block["transactions"]
-
-    # logger.info(
-    #     "Extracting %s receipts using 4 concurrent workers",
-    #     len(transactions),
-    # )
 
     logger.info(
         "Extracting %s receipts using %s concurrent workers",
@@ -311,63 +319,62 @@ def ingest_block(block_number, session):
 
 # 7. Main block-processing loop: finalized boundary and automatic resume
 try:
-    with engine.connect() as conn:
-        checkpoint = conn.execute(
-            text("""
-                SELECT last_processed_block
-                FROM control.pipeline_checkpoints
-                WHERE pipeline_name = :pipeline_name
-            """),
-            {"pipeline_name": PIPELINE_NAME},
-        ).scalar_one_or_none()
+    with pipeline_lock(engine):
+        with engine.connect() as conn:
+            checkpoint = conn.execute(
+                text("""
+                    SELECT last_processed_block
+                    FROM control.pipeline_checkpoints
+                    WHERE pipeline_name = :pipeline_name
+                """),
+                {"pipeline_name": PIPELINE_NAME},
+            ).scalar_one_or_none()
 
-    if checkpoint is None:
-        resume_block = args.start_block
-        logger.info("No checkpoint found. Starting from requested block.")
-    else:
-        resume_block = max(args.start_block, checkpoint + 1)
+        if checkpoint is None:
+            resume_block = args.start_block
+            logger.info("No checkpoint found. Starting from requested block.")
+        else:
+            resume_block = max(args.start_block, checkpoint + 1)
 
-        logger.info("Last checkpoint: %s", checkpoint)
+            logger.info("Last checkpoint: %s", checkpoint)
 
-        logger.info("Resuming from block: %s", resume_block)
+            logger.info("Resuming from block: %s", resume_block)
 
-    if resume_block > args.end_block:
-        logger.info("No new blocks to process.")
-    else:
-        # Avoid accidentally jumping past the checkpoint and leaving a gap.
-        if checkpoint is not None and resume_block != checkpoint + 1:
-            raise RuntimeError(
-                f"Requested range skips blocks after checkpoint {checkpoint}. "
-                f"Next block must be {checkpoint + 1}."
-            )
-
-        with requests.Session() as session:
-            finalized_block = rpc_call(
-                session,
-                RPC_URL,
-                "eth_getBlockByNumber",
-                ["finalized", False],
-            )            
-            
-            if not isinstance(finalized_block, dict):
-                raise RuntimeError("Unable to retrieve finalized block")
-            finalized_height = int(finalized_block["number"], 16)
-            # print(f"Finalized Ethereum height: {finalized_height}")
-            logger.info("Finalized Ethereum height: %s", finalized_height)
-            if args.end_block > finalized_height:
+        if resume_block > args.end_block:
+            logger.info("No new blocks to process.")
+        else:
+            # Avoid accidentally jumping past the checkpoint and leaving a gap.
+            if checkpoint is not None and resume_block != checkpoint + 1:
                 raise RuntimeError(
-                    f"Requested end block {args.end_block} "
-                    f"exceeds finalized height {finalized_height}"
+                    f"Requested range skips blocks after checkpoint {checkpoint}. "
+                    f"Next block must be {checkpoint + 1}."
                 )
 
-            for block_number in range(resume_block, args.end_block + 1):
-                # print(f"\nProcessing block {block_number}")
-                logger.info("Processing block %s", block_number)
-                ingest_block(block_number, session)
-                if args.fail_after_block == block_number:
+            with requests.Session() as session:
+                finalized_block = rpc_call(
+                    session,
+                    RPC_URL,
+                    "eth_getBlockByNumber",
+                    ["finalized", False],
+                )            
+            
+                if not isinstance(finalized_block, dict):
+                    raise RuntimeError("Unable to retrieve finalized block")
+                finalized_height = int(finalized_block["number"], 16)
+                logger.info("Finalized Ethereum height: %s", finalized_height)
+                if args.end_block > finalized_height:
                     raise RuntimeError(
-                        f"Simulated failure after block {block_number}"
+                        f"Requested end block {args.end_block} "
+                        f"exceeds finalized height {finalized_height}"
                     )
+
+                for block_number in range(resume_block, args.end_block + 1):
+                    logger.info("Processing block %s", block_number)
+                    ingest_block(block_number, session)
+                    if args.fail_after_block == block_number:
+                        raise RuntimeError(
+                            f"Simulated failure after block {block_number}"
+                        )
 
 except Exception:
     logger.exception("Ethereum ingestion pipeline failed")
