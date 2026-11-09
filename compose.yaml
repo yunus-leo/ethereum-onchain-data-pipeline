@@ -20,5 +20,26 @@ services:
       timeout: 5s
       retries: 5
 
+  app:
+    image: ethereum-onchain-pipeline:local
+    build: .
+
+    profiles:
+      - pipeline
+
+    environment:
+      ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:?Set ETHEREUM_RPC_URL in .env}
+      RPC_MAX_WORKERS: ${RPC_MAX_WORKERS:-4}
+
+      DB_USER: ethereum
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ethereum_pipeline
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
