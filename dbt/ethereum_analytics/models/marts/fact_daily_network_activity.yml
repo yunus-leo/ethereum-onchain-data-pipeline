@@ -4,36 +4,93 @@ version: 2
 models:
   - name: fact_daily_network_activity
     description: >
-      Daily Ethereum network activity metrics aggregated
-      from block-level transaction and receipt data.
+      Daily Ethereum network activity metrics aggregated from
+      block-level transaction and receipt data. Provides transaction
+      volumes, execution success rates, native ETH transaction values,
+      transaction fees, gas utilization, and data reconciliation metrics.
+      Each row represents a UTC date present in the ingested block data.
 
     columns:
       - name: block_date_utc
-        description: UTC calendar date.
+        description: UTC calendar date used to aggregate Ethereum block activity.
         tests:
           - unique
           - not_null
 
       - name: blocks_produced
+        description: Number of ingested Ethereum blocks represented in the date.
         tests:
           - not_null
 
       - name: total_transactions
+        description: Total number of transactions across the ingested blocks.
         tests:
           - not_null
+
+      - name: total_receipts
+        description: Total number of transaction receipts across the ingested blocks.
+
+      - name: successful_transactions
+        description: Number of transactions that executed successfully.
+
+      - name: failed_transactions
+        description: Number of transactions that failed execution.
 
       - name: transaction_success_rate
+        description: >
+          Proportion of transactions classified as successful among
+          transactions with recognized success or failure statuses.
         tests:
           - not_null
+
+      - name: missing_receipts
+        description: Number of transactions without corresponding receipts.
+
+      - name: unknown_status_receipts
+        description: Number of receipts with an unrecognized execution status.
+
+      - name: total_transaction_value_wei
+        description: >
+          Total native ETH value transferred by transactions,
+          denominated in Wei. Excludes internal transfers and token transfers.
 
       - name: total_transaction_value_eth
+        description: Total native ETH transaction value converted from Wei to ETH.
         tests:
           - not_null
+
+      - name: total_transaction_fees_wei
+        description: >
+          Total transaction execution fees calculated from receipt gas
+          usage and effective gas prices, denominated in Wei.
 
       - name: total_transaction_fees_eth
+        description: Total transaction execution fees converted from Wei to ETH.
         tests:
           - not_null
 
+      - name: total_gas_used
+        description: Sum of gas used across the ingested Ethereum blocks.
+
+      - name: total_gas_limit
+        description: Sum of the gas limits across the ingested Ethereum blocks.
+
       - name: gas_utilization_ratio
+        description: >
+          Ratio of total gas used to total gas limit across the ingested blocks.
         tests:
           - not_null
+
+      - name: total_receipt_gas_used
+        description: Sum of gas used as reported by transaction receipts.
+
+      - name: total_gas_reconciliation_difference
+        description: >
+          Aggregate difference between block-level gas usage
+          and gas usage reported by transaction receipts.
+
+      - name: blocks_with_gas_mismatches
+        description: Number of blocks with discrepancies between block gas and receipt gas.
+
+      - name: blocks_with_missing_receipts
+        description: Number of blocks containing transactions without corresponding receipts.

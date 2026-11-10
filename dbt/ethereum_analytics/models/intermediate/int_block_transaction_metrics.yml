@@ -1,34 +1,81 @@
+
 version: 2
 
 models:
   - name: int_block_transaction_metrics
     description: >
-      Block-level Ethereum transaction, receipt, execution,
-      fee and gas reconciliation metrics.
+      Combines standardized Ethereum block, transaction, and receipt data
+      to produce block-level activity metrics. Calculates transaction
+      counts, execution outcomes, transaction values, fees, and gas
+      reconciliation metrics.
 
     columns:
       - name: block_hash
+        description: Unique hash identifying the Ethereum block.
         tests:
           - unique
           - not_null
 
       - name: block_number
+        description: Sequential number assigned to the Ethereum block.
         tests:
           - unique
           - not_null
 
+      - name: block_date_utc
+        description: UTC calendar date associated with the Ethereum block.
+
+      - name: gas_limit
+        description: Maximum gas permitted for the Ethereum block.
+
+      - name: block_gas_used
+        description: Total gas consumed by transactions in the block, as reported in the block header.
+
+      - name: gas_utilization_ratio
+        description: Ratio of block gas used to the block gas limit.
+
       - name: transaction_count
+        description: Total number of transactions included in the block.
         tests:
           - not_null
 
       - name: receipt_count
+        description: Total number of transaction receipts associated with the block.
         tests:
           - not_null
+
+      - name: successful_transaction_count
+        description: Number of transactions that executed successfully.
+
+      - name: failed_transaction_count
+        description: Number of transactions that failed execution.
 
       - name: missing_receipt_count
+        description: Number of transactions without a corresponding receipt.
         tests:
           - not_null
 
+      - name: unknown_status_receipt_count
+        description: Number of receipts with an unrecognized execution status.
+
+      - name: total_transaction_value_wei
+        description: >
+          Sum of native ETH values transferred by transactions in the block,
+          denominated in Wei. Excludes internal transfers and token transfers.
+
+      - name: total_receipt_gas_used
+        description: >
+          Sum of gas consumed across all transaction receipts
+          associated with the block.
+
+      - name: total_transaction_fees_wei
+        description: >
+          Sum of transaction execution fees, calculated from gas used
+          and effective gas price, denominated in Wei.
+
       - name: gas_used_reconciliation_difference
+        description: >
+          Difference between the block-level gas used and the sum
+          of gas used reported by its transaction receipts.
         tests:
           - not_null

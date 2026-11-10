@@ -1,0 +1,117 @@
+
+version: 2
+
+models:
+  - name: stg_blocks
+    description: >
+      Standardizes raw Ethereum block data for downstream analytics.
+      Converts block timestamps into UTC dates and derives block gas
+      utilization metrics.
+    columns:
+      - name: block_hash
+        description: Unique hash identifying the Ethereum block.
+
+      - name: block_number
+        description: Sequential number assigned to the Ethereum block.
+
+      - name: parent_hash
+        description: Hash of the preceding block in the canonical chain.
+
+      - name: block_timestamp
+        description: Timestamp associated with the Ethereum block.
+
+      - name: block_date_utc
+        description: UTC calendar date derived from the block timestamp.
+
+      - name: gas_limit
+        description: Maximum gas permitted in the block.
+
+      - name: gas_used
+        description: Total gas consumed by transactions in the block.
+
+      - name: base_fee_per_gas
+        description: Base fee per gas unit recorded for the block, in Wei.
+
+      - name: gas_utilization_ratio
+        description: Ratio of gas used to the block gas limit.
+
+  - name: stg_transactions
+    description: >
+      Standardizes raw Ethereum transaction data. Normalizes wallet
+      addresses and converts transaction values from Wei to ETH and
+      gas prices from Wei to Gwei.
+    columns:
+      - name: transaction_hash
+        description: Unique hash identifying the transaction.
+
+      - name: block_hash
+        description: Hash of the block containing the transaction.
+
+      - name: block_number
+        description: Number of the block containing the transaction.
+
+      - name: transaction_index
+        description: Position of the transaction within its block.
+
+      - name: from_address
+        description: Normalized address of the transaction sender.
+
+      - name: to_address
+        description: Normalized recipient address. Can be null for contract creation transactions.
+
+      - name: value_wei
+        description: Native ETH value transferred by the transaction, denominated in Wei.
+
+      - name: value_eth
+        description: Native ETH value transferred by the transaction, converted from Wei to ETH.
+
+      - name: gas_limit
+        description: Maximum gas the sender allows the transaction to consume.
+
+      - name: gas_price_wei
+        description: Transaction gas price denominated in Wei.
+
+      - name: gas_price_gwei
+        description: Transaction gas price converted from Wei to Gwei.
+
+      - name: nonce
+        description: Sequential transaction count associated with the sender address.
+
+      - name: transaction_type
+        description: Ethereum transaction type.
+
+  - name: stg_receipts
+    description: >
+      Standardizes Ethereum transaction receipt data. Interprets
+      transaction execution status, normalizes contract addresses,
+      and derives transaction gas price and fee metrics.
+    columns:
+      - name: transaction_hash
+        description: Hash identifying the transaction associated with the receipt.
+
+      - name: block_hash
+        description: Hash of the block containing the transaction.
+
+      - name: block_number
+        description: Number of the block containing the transaction.
+
+      - name: status
+        description: Raw transaction execution status recorded in the receipt.
+
+      - name: transaction_status
+        description: Interpreted transaction outcome, classified as success, failed, or unknown.
+
+      - name: gas_used
+        description: Gas consumed by the transaction.
+
+      - name: effective_gas_price_wei
+        description: Effective gas price paid per gas unit, denominated in Wei.
+
+      - name: effective_gas_price_gwei
+        description: Effective gas price converted from Wei to Gwei.
+
+      - name: transaction_fee_wei
+        description: Transaction gas fee calculated from gas used and effective gas price, in Wei.
+
+      - name: contract_address
+        description: Normalized address of a contract created by the transaction, when applicable.
