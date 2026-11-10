@@ -1,0 +1,39 @@
+
+version: 2
+
+models:
+  - name: fact_daily_network_activity
+    description: >
+      Daily Ethereum network activity metrics aggregated
+      from block-level transaction and receipt data.
+
+    columns:
+      - name: block_date_utc
+        description: UTC calendar date.
+        tests:
+          - unique
+          - not_null
+
+      - name: blocks_produced
+        tests:
+          - not_null
+
+      - name: total_transactions
+        tests:
+          - not_null
+
+      - name: transaction_success_rate
+        tests:
+          - not_null
+
+      - name: total_transaction_value_eth
+        tests:
+          - not_null
+
+      - name: total_transaction_fees_eth
+        tests:
+          - not_null
+
+      - name: gas_utilization_ratio
+        tests:
+          - not_null
