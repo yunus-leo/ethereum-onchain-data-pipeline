@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: int_block_transaction_metrics
+    description: >
+      Block-level Ethereum transaction, receipt, execution,
+      fee and gas reconciliation metrics.
+
+    columns:
+      - name: block_hash
+        tests:
+          - unique
+          - not_null
+
+      - name: block_number
+        tests:
+          - unique
+          - not_null
+
+      - name: transaction_count
+        tests:
+          - not_null
+
+      - name: receipt_count
+        tests:
+          - not_null
+
+      - name: missing_receipt_count
+        tests:
+          - not_null
+
+      - name: gas_used_reconciliation_difference
+        tests:
+          - not_null
