@@ -1,0 +1,66 @@
+version: 2
+
+sources:
+  - name: ethereum_raw
+    description: Raw Ethereum blockchain data ingested from Ethereum Mainnet.
+    schema: raw
+
+    tables:
+      - name: blocks
+        description: Raw Ethereum block records.
+        columns:
+          - name: block_hash
+            description: Unique Ethereum block hash.
+            tests:
+              - unique
+              - not_null
+
+          - name: block_number
+            description: Ethereum block height.
+            tests:
+              - unique
+              - not_null
+
+          - name: parent_hash
+            tests:
+              - not_null
+
+          - name: block_timestamp
+            tests:
+              - not_null
+
+      - name: transactions
+        description: Raw Ethereum transaction records.
+        columns:
+          - name: transaction_hash
+            tests:
+              - unique
+              - not_null
+
+          - name: block_hash
+            tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('ethereum_raw', 'blocks')
+                    field: block_hash
+
+      - name: receipts
+        description: Raw transaction execution receipts.
+        columns:
+          - name: transaction_hash
+            tests:
+              - unique
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('ethereum_raw', 'transactions')
+                    field: transaction_hash
+
+          - name: block_hash
+            tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('ethereum_raw', 'blocks')
+                    field: block_hash
