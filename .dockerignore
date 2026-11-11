@@ -1,11 +1,14 @@
+
 .venv/
 venv/
 .git/
 .env
 .env.*
 __pycache__/
+**/__pycache__/
 *.py[cod]
 .pytest_cache/
+**/.pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -13,3 +16,8 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+
+# dbt generated artifacts
+dbt/**/target/
+dbt/**/logs/
+dbt/**/dbt_packages/
