@@ -1,4 +1,3 @@
-
 x-airflow-environment: &airflow-environment
   AIRFLOW_HOME: /opt/airflow
   PYTHONPATH: /opt/airflow/src
@@ -26,7 +25,6 @@ x-airflow-volumes: &airflow-volumes
 services:
   postgres:
     image: postgres:17
-    container_name: ethereum-postgres
 
     environment:
       POSTGRES_USER: ethereum
@@ -68,7 +66,6 @@ services:
 
   airflow-init:
     image: ethereum-airflow:local
-    container_name: ethereum-airflow-init
 
     profiles:
       - airflow
@@ -85,7 +82,6 @@ services:
 
   airflow-api-server:
     image: ethereum-airflow:local
-    container_name: ethereum-airflow-api-server
 
     profiles:
       - airflow
@@ -107,7 +103,6 @@ services:
 
   airflow-scheduler:
     image: ethereum-airflow:local
-    container_name: ethereum-airflow-scheduler
 
     profiles:
       - airflow
@@ -115,6 +110,9 @@ services:
     environment:
       <<: *airflow-environment
       AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_JWT_SECRET:?Set AIRFLOW_API_JWT_SECRET in .env}
+
+      # Google Cloud Application Default Credentials
+      GOOGLE_APPLICATION_CREDENTIALS: /opt/airflow/secrets/application_default_credentials.json
 
       # Ethereum pipeline environment
       ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:?Set ETHEREUM_RPC_URL in .env}
@@ -137,6 +135,10 @@ services:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./airflow/dbt_profiles:/opt/airflow/dbt_profiles:ro
       - airflow_logs:/opt/airflow/logs
+      - type: bind
+        source: ${APPDATA}/gcloud/application_default_credentials.json
+        target: /opt/airflow/secrets/application_default_credentials.json
+        read_only: true
 
     depends_on:
       airflow-init:
@@ -149,7 +151,6 @@ services:
 
   airflow-dag-processor:
     image: ethereum-airflow:local
-    container_name: ethereum-airflow-dag-processor
 
     profiles:
       - airflow
@@ -166,7 +167,6 @@ services:
 
   airflow-triggerer:
     image: ethereum-airflow:local
-    container_name: ethereum-airflow-triggerer
 
     profiles:
       - airflow
