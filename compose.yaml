@@ -110,6 +110,10 @@ services:
     environment:
       <<: *airflow-environment
       AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_JWT_SECRET:?Set AIRFLOW_API_JWT_SECRET in .env}
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:?Set GCP_PROJECT_ID in .env}
+      GCP_LOCATION: ${GCP_LOCATION:-europe-west1}
+      BIGQUERY_DATASET: ${BIGQUERY_DATASET:-ethereum_analytics}
+      GCS_BUCKET: ${GCS_BUCKET:?Set GCS_BUCKET in .env}
 
       # Google Cloud Application Default Credentials
       GOOGLE_APPLICATION_CREDENTIALS: /opt/airflow/secrets/application_default_credentials.json
@@ -134,7 +138,9 @@ services:
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./airflow/dbt_profiles:/opt/airflow/dbt_profiles:ro
+      - ./sql:/opt/airflow/sql:ro
       - airflow_logs:/opt/airflow/logs
+      - ./data:/opt/airflow/data
       - type: bind
         source: ${APPDATA}/gcloud/application_default_credentials.json
         target: /opt/airflow/secrets/application_default_credentials.json

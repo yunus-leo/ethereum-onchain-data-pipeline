@@ -2,7 +2,9 @@
 
 import base64
 import hashlib
+import os
 from pathlib import Path
+
 
 from google.api_core.exceptions import PreconditionFailed
 from google.cloud import storage
@@ -102,7 +104,8 @@ def upload_batch(
 
     output_dir = Path(output_dir)
 
-    client = storage.Client()
+    project_id = os.environ["GCP_PROJECT_ID"]
+    client = storage.Client(project=project_id)
     bucket = client.bucket(bucket_name)
 
     if not bucket.exists():
