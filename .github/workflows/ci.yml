@@ -96,3 +96,14 @@ jobs:
 
       - name: Run test suite
         run: python -m pytest -v
+
+  docker-build:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build --tag ethereum-onchain-data-pipeline:ci .
