@@ -1,0 +1,97 @@
+name: Python CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run pytest
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ethereum
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: ethereum_pipeline
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ethereum -d ethereum_pipeline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_USER: ethereum
+      DB_PASSWORD: ci_test_password
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: ethereum_backfill_test
+      ETHEREUM_RPC_URL: https://example.invalid
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install PostgreSQL client
+        run: |
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-client
+
+      - name: Install project and test dependencies
+        run: python -m pip install -e ".[test]"
+
+      - name: Create isolated test database
+        run: |
+          PGPASSWORD="$DB_PASSWORD" createdb \
+            -h "$DB_HOST" \
+            -p "$DB_PORT" \
+            -U "$DB_USER" \
+            "$DB_NAME"
+
+      - name: Initialize database schemas
+        run: |
+          PGPASSWORD="$DB_PASSWORD" psql \
+            -h "$DB_HOST" \
+            -p "$DB_PORT" \
+            -U "$DB_USER" \
+            -d "$DB_NAME" \
+            -v ON_ERROR_STOP=1 \
+            -f sql/001_create_raw_tables.sql
+
+          PGPASSWORD="$DB_PASSWORD" psql \
+            -h "$DB_HOST" \
+            -p "$DB_PORT" \
+            -U "$DB_USER" \
+            -d "$DB_NAME" \
+            -v ON_ERROR_STOP=1 \
+            -f sql/002_create_pipeline_checkpoints.sql
+
+      - name: Seed integration test data
+        run: |
+          PGPASSWORD="$DB_PASSWORD" psql \
+            -h "$DB_HOST" \
+            -p "$DB_PORT" \
+            -U "$DB_USER" \
+            -d "$DB_NAME" \
+            -v ON_ERROR_STOP=1 \
+            -f tests/fixtures/postgres_test_data.sql
+
+      - name: Run test suite
+        run: python -m pytest -v
