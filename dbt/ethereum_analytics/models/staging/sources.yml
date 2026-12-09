@@ -3,10 +3,12 @@ version: 2
 sources:
   - name: ethereum_raw
     description: Raw Ethereum blockchain data ingested from Ethereum Mainnet.
-    schema: raw
+
+    schema: "{{ 'raw' if target.type == 'postgres' else 'ethereum_analytics' }}"
 
     tables:
       - name: blocks
+        identifier: "{{ 'blocks' if target.type == 'postgres' else 'raw_blocks' }}"
         description: Raw Ethereum block records.
         columns:
           - name: block_hash
@@ -30,6 +32,7 @@ sources:
               - not_null
 
       - name: transactions
+        identifier: "{{ 'transactions' if target.type == 'postgres' else 'raw_transactions' }}"
         description: Raw Ethereum transaction records.
         columns:
           - name: transaction_hash
@@ -46,6 +49,7 @@ sources:
                     field: block_hash
 
       - name: receipts
+        identifier: "{{ 'receipts' if target.type == 'postgres' else 'raw_receipts' }}"
         description: Raw transaction execution receipts.
         columns:
           - name: transaction_hash

@@ -36,3 +36,9 @@ dbt/logs/
 # Generated data exports
 /data/exports/
 *.parquet.tmp
+
+# Local dbt user configuration
+airflow/dbt_profiles/.user.yml
+
+# Runtime logs
+logs/

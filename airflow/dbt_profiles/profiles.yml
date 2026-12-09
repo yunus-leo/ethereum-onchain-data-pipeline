@@ -1,4 +1,3 @@
-
 ethereum_analytics:
   outputs:
     dev:
@@ -9,6 +8,14 @@ ethereum_analytics:
       pass: "{{ env_var('POSTGRES_PASSWORD') }}"
       dbname: ethereum_pipeline
       schema: analytics
+      threads: 4
+
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: ethereum-onchain-pipeline
+      dataset: ethereum_analytics
+      location: europe-west1
       threads: 4
 
   target: dev

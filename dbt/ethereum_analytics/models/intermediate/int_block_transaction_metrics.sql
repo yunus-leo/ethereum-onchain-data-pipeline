@@ -1,4 +1,3 @@
-
 with blocks as (
 
     select *
@@ -34,31 +33,63 @@ transaction_metrics_by_block as (
 
         count(receipt_transaction_hash) as receipt_count,
 
-        count(*) filter (
-            where status = 1
-        ) as successful_transaction_count,
+        {% if target.type == 'bigquery' %}
 
-        count(*) filter (
-            where status = 0
-        ) as failed_transaction_count,
+            countif(status = 1) as successful_transaction_count,
 
-        count(*) filter (
-            where receipt_transaction_hash is null
-        ) as missing_receipt_count,
+            countif(status = 0) as failed_transaction_count,
 
-        count(*) filter (
-            where receipt_transaction_hash is not null
-              and status is null
-        ) as unknown_status_receipt_count,
+            countif(
+                receipt_transaction_hash is null
+            ) as missing_receipt_count,
 
-        coalesce(sum(value_wei), 0::numeric)
-            as total_transaction_value_wei,
+            countif(
+                receipt_transaction_hash is not null
+                and status is null
+            ) as unknown_status_receipt_count,
 
-        coalesce(sum(receipt_gas_used), 0::numeric)
-            as total_receipt_gas_used,
+            coalesce(
+                sum(value_wei),
+                cast('0' as bignumeric)
+            ) as total_transaction_value_wei,
 
-        coalesce(sum(transaction_fee_wei), 0::numeric)
-            as total_transaction_fees_wei
+            coalesce(sum(receipt_gas_used), 0)
+                as total_receipt_gas_used,
+
+            coalesce(
+                sum(transaction_fee_wei),
+                cast('0' as bignumeric)
+            ) as total_transaction_fees_wei
+
+        {% else %}
+
+            count(*) filter (
+                where status = 1
+            ) as successful_transaction_count,
+
+            count(*) filter (
+                where status = 0
+            ) as failed_transaction_count,
+
+            count(*) filter (
+                where receipt_transaction_hash is null
+            ) as missing_receipt_count,
+
+            count(*) filter (
+                where receipt_transaction_hash is not null
+                  and status is null
+            ) as unknown_status_receipt_count,
+
+            coalesce(sum(value_wei), 0::numeric)
+                as total_transaction_value_wei,
+
+            coalesce(sum(receipt_gas_used), 0::numeric)
+                as total_receipt_gas_used,
+
+            coalesce(sum(transaction_fee_wei), 0::numeric)
+                as total_transaction_fees_wei
+
+        {% endif %}
 
     from transactions_with_receipts
 
@@ -90,14 +121,33 @@ select
     coalesce(m.unknown_status_receipt_count, 0)
         as unknown_status_receipt_count,
 
-    coalesce(m.total_transaction_value_wei, 0::numeric)
-        as total_transaction_value_wei,
+    {% if target.type == 'bigquery' %}
 
-    coalesce(m.total_receipt_gas_used, 0::numeric)
-        as total_receipt_gas_used,
+        coalesce(
+            m.total_transaction_value_wei,
+            cast('0' as bignumeric)
+        ) as total_transaction_value_wei,
 
-    coalesce(m.total_transaction_fees_wei, 0::numeric)
-        as total_transaction_fees_wei,
+        coalesce(m.total_receipt_gas_used, 0)
+            as total_receipt_gas_used,
+
+        coalesce(
+            m.total_transaction_fees_wei,
+            cast('0' as bignumeric)
+        ) as total_transaction_fees_wei,
+
+    {% else %}
+
+        coalesce(m.total_transaction_value_wei, 0::numeric)
+            as total_transaction_value_wei,
+
+        coalesce(m.total_receipt_gas_used, 0::numeric)
+            as total_receipt_gas_used,
+
+        coalesce(m.total_transaction_fees_wei, 0::numeric)
+            as total_transaction_fees_wei,
+
+    {% endif %}
 
     b.gas_used - coalesce(m.total_receipt_gas_used, 0)
         as gas_used_reconciliation_difference
